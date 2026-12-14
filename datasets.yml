@@ -20,6 +20,18 @@
   sample_rate: 44100
   max_duration: 3
 
+- name: dolphin_reef_windows
+  type: detection
+  train_data: data/dolphin_reef/windows/train_annotations.jsonl
+  valid_data: data/dolphin_reef/windows/valid_annotations.jsonl
+  test_data: data/dolphin_reef/windows/test_annotations.jsonl
+  num_labels: 8
+  labels: ['SW_Yosefa', 'SW_Luna', 'SW_Nikita', 'SW_Neo', 'SW_Nana', 'SW_Shy', 'SW_Dana', 'NSW']
+  unknown_label: null
+  sample_rate: 44100
+  window_width: 1.2
+  window_shift: 0.5
+
 - name: esc50
   type: classification
   train_data: data/esc50/meta/esc50.train.csv

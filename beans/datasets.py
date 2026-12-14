@@ -210,14 +210,18 @@ class RecognitionDataset(Dataset):
             for line in f:
                 data = json.loads(line)
                 wav_path = data['path']
+                wav_path = wav_path.replace(
+                    "/lustre/fsn1/projects/rech/ioc/uts24eg/Dolphin_reef_windows/",
+                    "/media/zfnews31/DolphinAnalysis/Dolphin_Reef_windows/",
+                )
                 length = data['length']
 
                 num_windows = int((length - window_width) / window_shift) + 1
 
                 for window_id in range(num_windows):
                     st, ed = window_id * window_shift, window_id * window_shift + window_width
-                    offset_st, offset_ed = st * size_per_sec, ed * size_per_sec
-                    self.xs.append((wav_path, offset_st, offset_ed))
+                    offset_st, offset_ed = int(st * size_per_sec), int(ed * size_per_sec)
+                    self.xs.append((wav_path, int(offset_st), int(offset_ed)))
 
                     y = torch.zeros(num_labels)
 
@@ -247,6 +251,8 @@ class RecognitionDataset(Dataset):
 
     def __getitem__(self, idx):
         wav_path, offset_st, offset_ed = self.xs[idx]
+        offset_st, offset_ed = int(offset_st), int(offset_ed)
+        
         if self.feature_type == 'waveform':
             x = _get_waveform(
                 wav_path,

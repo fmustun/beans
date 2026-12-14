@@ -84,11 +84,11 @@ class VGGishClassifier(nn.Module):
 
 
 class BiolingualClassifier(nn.Module):
-    def __init__(self, sample_rate, num_classes=None, class_weights=None, 
+    def __init__(self, sample_rate, num_classes=None, class_weights=None, pos_weights=None,
                  hidden_dim=256, dropout=0.1, classifier_type='mlp', freeze_feature_encoder=False):
         super().__init__()
-        self.processor = ClapProcessor.from_pretrained("davidrrobinson/biolingual")
-        self.model = ClapModel.from_pretrained("davidrrobinson/biolingual")
+        self.processor = ClapProcessor.from_pretrained("models/biolingual")
+        self.model = ClapModel.from_pretrained("models/biolingual")
         
         # Freeze/unfreeze CLAP model parameters based on argument
         if freeze_feature_encoder:
@@ -119,7 +119,10 @@ class BiolingualClassifier(nn.Module):
         else:
             raise ValueError(f"Unknown classifier type: {classifier_type}. Use 'mlp' or 'linear'")
             
-        if class_weights is not None:
+        # Choose loss function based on whether we have pos_weights (multi-label) or class_weights (single-label)
+        if pos_weights is not None:
+            self.loss_func = nn.BCEWithLogitsLoss(pos_weight=pos_weights)
+        elif class_weights is not None:
             self.loss_func = nn.CrossEntropyLoss(weight=class_weights)
         else:
             self.loss_func = nn.CrossEntropyLoss()
@@ -142,7 +145,7 @@ class BiolingualClassifier(nn.Module):
 
 
 class AvesClassifier(nn.Module):
-    def __init__(self, sample_rate, num_classes=None, class_weights=None,
+    def __init__(self, sample_rate, num_classes=None, class_weights=None, pos_weights=None,
                  hidden_dim=512, dropout=0.1, classifier_type='mlp', freeze_feature_encoder=False):
         super().__init__()
         
@@ -163,10 +166,12 @@ class AvesClassifier(nn.Module):
         )
         
         embeddings_dim = self.feature_extractor.config.get("encoder_embed_dim", 768)
-        
+
+        # Freeze the feature extractor if needed
         if freeze_feature_encoder:
             for param in self.feature_extractor.parameters():
                 param.requires_grad = False
+        
         
         if classifier_type == 'mlp':
             # MLP classifier
@@ -185,7 +190,10 @@ class AvesClassifier(nn.Module):
         else:
             raise ValueError(f"Unknown classifier type: {classifier_type}. Use 'mlp' or 'linear'")
             
-        if class_weights is not None:
+        # Choose loss function based on whether we have pos_weights (multi-label) or class_weights (single-label)
+        if pos_weights is not None:
+            self.loss_func = nn.BCEWithLogitsLoss(pos_weight=pos_weights)
+        elif class_weights is not None:
             self.loss_func = nn.CrossEntropyLoss(weight=class_weights)
         else:
             self.loss_func = nn.CrossEntropyLoss()
@@ -193,9 +201,8 @@ class AvesClassifier(nn.Module):
 
     def __call__(self, x, y=None):
         # Extract features using AVES feature extractor
-        # The feature extractor returns features of shape (batch_size, sequence_length, embedding_dim)
         features = self.feature_extractor.extract_features(x, layers=-1)
-        # Average over time dimension to get (batch_size, embedding_dim)
+        # Average over time dimension
         pooled_features = features.mean(dim=1)
         
         # Apply our classifier
@@ -209,16 +216,16 @@ class AvesClassifier(nn.Module):
 
 
 class Dolph2VecClassifier(nn.Module):
-    def __init__(self, sample_rate, num_classes=None, variant='base', class_weights=None,
+    def __init__(self, sample_rate, num_classes=None, variant='base', class_weights=None, pos_weights=None,
                  hidden_dim=512, dropout=0.1, classifier_type='mlp', freeze_feature_encoder=False):
         super().__init__()
         
         # Define model variants
         model_variants = {
-            'base': "dolphinteam/model-dolph2vec_type-base_data-DolphinChat_version-v0",
-            '32': "dolphinteam/model-dolph2vec_type-cb_32_data-DolphinChat",
-            '128': "dolphinteam/model-dolph2vec_type-cb_128_data-DolphinChat",
-            'clean': "dolphinteam/model-dolph2vec_type-clean_data-DolphinChat"
+            'base': "models/dolph2vec_base",
+            '32': "models/dolph2vec_32",
+            '128': "models/dolph2vec_128",
+            'clean': "models/dolph2vec_clean"
         }
         
         if variant not in model_variants:
@@ -228,7 +235,7 @@ class Dolph2VecClassifier(nn.Module):
         print(f"Using Dolph2Vec model: {dolph2vec_model}")
         
         # Use the same preprocessor for all variants
-        preprocessor_path = "/users/zfne/mustun/Documents/GitHub/Dolph2Vec/dolph2vec-base/preprocessor_config.json"
+        preprocessor_path = "models/preprocessor_config.json"
         self.feature_extractor = Wav2Vec2FeatureExtractor.from_json_file(preprocessor_path)
         self.model = Wav2Vec2Model.from_pretrained(dolph2vec_model)
 
@@ -242,7 +249,6 @@ class Dolph2VecClassifier(nn.Module):
         input_dim = 768  # Dolph2Vec hidden size
         
         if classifier_type == 'mlp':
-            # MLP classifier
             self.classifier = nn.Sequential(
                 nn.Linear(input_dim, hidden_dim),
                 nn.GELU(),
@@ -252,13 +258,18 @@ class Dolph2VecClassifier(nn.Module):
                 nn.Dropout(dropout),
                 nn.Linear(hidden_dim, num_classes)
             )
+            # Store the classifier type for the forward pass
+            self.classifier_type = 'mlp'
         elif classifier_type == 'linear':
             # Linear classifier
             self.classifier = nn.Linear(input_dim, num_classes)
         else:
             raise ValueError(f"Unknown classifier type: {classifier_type}. Use 'mlp' or 'linear'")
             
-        if class_weights is not None:
+        # Choose loss function based on whether we have pos_weights (multi-label) or class_weights (single-label)
+        if pos_weights is not None:
+            self.loss_func = nn.BCEWithLogitsLoss(pos_weight=pos_weights)
+        elif class_weights is not None:
             self.loss_func = nn.CrossEntropyLoss(weight=class_weights)
         else:
             self.loss_func = nn.CrossEntropyLoss()
